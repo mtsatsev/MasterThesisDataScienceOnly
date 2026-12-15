@@ -198,7 +198,7 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
         if self.tokenizer("")["input_ids"]:
             self.skipTest("This tokenizer adds a start token to an empty prefix")
 
-        with self.assertRaisesRegex(ValueError, "prefix"):
+        with self.assertRaisesRegex(ValueError, "Prefix ''"):
             self.language_model.continuation_token_logprobs([("", " is a film")])
 
     # truncate_to_tokens
