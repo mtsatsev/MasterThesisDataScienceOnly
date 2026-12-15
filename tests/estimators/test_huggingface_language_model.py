@@ -12,9 +12,6 @@ import os
 import unittest
 
 import torch
-from llm_bayesian_reasoning.estimators.huggingface_language_model import (
-    HuggingFaceLanguageModel,
-)
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from llm_bayesian_reasoning.estimators.atom_estimator import Candidate
@@ -26,6 +23,9 @@ from llm_bayesian_reasoning.estimators.entity_likelihood_pmi import (
 )
 from llm_bayesian_reasoning.estimators.expected_verbalized import (
     ExpectedVerbalizedEstimator,
+)
+from llm_bayesian_reasoning.estimators.huggingface_language_model import (
+    HuggingFaceLanguageModel,
 )
 from llm_bayesian_reasoning.estimators.negation_consistent_yes_no import (
     NegationConsistentYesNoEstimator,
@@ -223,7 +223,6 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
             with self.subTest(max_tokens=max_tokens):
                 with self.assertRaisesRegex(ValueError, "max_tokens"):
                     self.language_model.truncate_to_tokens(DOCUMENT, max_tokens)
-
 
     def test_when_each_estimator_uses_the_real_model_then_probabilities_are_valid(
         self,

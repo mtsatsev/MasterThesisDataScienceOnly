@@ -1,0 +1,156 @@
+import torch
+from transformers import DynamicCache, PreTrainedModel, PreTrainedTokenizerBase
+
+
+class HuggingFaceLanguageModel:
+    """The LanguageModel protocol on a Hugging Face causal language model, reusing
+    the KV cache of a shared prefix."""
+
+    def __init__(self, model: PreTrainedModel, tokenizer: PreTrainedTokenizerBase):
+        """
+        Args:
+            model (PreTrainedModel):
+                A causal language model, already placed on its device.
+            tokenizer (PreTrainedTokenizerBase):
+                The model's tokenizer.
+        """
+        self.model = model
+        self.tokenizer = tokenizer
+
+    def _device(self) -> torch.device:
+        """Return the device of the model's first parameter."""
+        return next(self.model.parameters()).device
+
+    def _ids(self, text: str, add_special_tokens: bool) -> list[int]:
+        """Return the token ids of a text."""
+        return self.tokenizer(text, add_special_tokens=add_special_tokens)["input_ids"]
+
+    def _forward(self, ids: list[int], cache: DynamicCache, last_only: bool):
+        """Run the model on ids after the cache and return float32 log-probabilities."""
+        logits = self.model(
+            input_ids=torch.tensor([ids], device=self._device()),
+            past_key_values=cache,
+            use_cache=True,
+            logits_to_keep=1 if last_only else 0,
+        ).logits[0]
+        return torch.log_softmax(logits.float(), dim=-1)
+
+    def next_token_logprobs(
+        self, prompts: list[str], tokens: list[str]
+    ) -> list[dict[str, float]]:
+        """
+        Return, per prompt, the log-probability of each token coming next.
+
+        Args:
+            prompts (list[str]):
+                The prompts, tokenized with the model's special tokens.
+            tokens (list[str]):
+                The candidate next tokens; each must be a single model token.
+
+        Returns:
+            list[dict[str, float]]: One dictionary per prompt, mapping each token
+                to its log-probability.
+        """
+        token_ids = {}
+        for token in tokens:
+            ids = self._ids(token, add_special_tokens=False)
+            if len(ids) != 1:
+                raise ValueError(f"Token {token!r} is not a single model token: {ids}")
+            token_ids[token] = ids[0]
+        if not prompts:
+            return []
+
+        prompt_ids = [self._ids(prompt, add_special_tokens=True) for prompt in prompts]
+        shared = min(len(ids) for ids in prompt_ids) - 1
+        for ids in prompt_ids[1:]:
+            shared = next(
+                (
+                    index
+                    for index in range(shared)
+                    if ids[index] != prompt_ids[0][index]
+                ),
+                shared,
+            )
+
+        results = []
+        cache = DynamicCache()
+        with torch.inference_mode():
+            if shared > 0:
+                self._forward(prompt_ids[0][:shared], cache, last_only=True)
+            for ids in prompt_ids:
+                logprobs = self._forward(ids[shared:], cache, last_only=True)[-1]
+                cache.crop(shared)
+                results.append(
+                    {
+                        token: float(logprobs[index])
+                        for token, index in token_ids.items()
+                    }
+                )
+        return results
+
+    def continuation_token_logprobs(
+        self, requests: list[tuple[str, str]]
+    ) -> list[list[float]]:
+        """
+        Return, per (prefix, continuation) request, the log-probability of each
+        continuation token after the prefix.
+
+        The prefix is tokenized with the model's special tokens and the
+        continuation without, separately; requests with the same prefix share
+        its KV cache.
+
+        Args:
+            requests (list[tuple[str, str]]):
+                The (prefix, continuation) pairs to evaluate.
+
+        Returns:
+            list[list[float]]: One list per request, one log-probability per
+                continuation token.
+        """
+        by_prefix: dict[str, list[int]] = {}
+        for index, (prefix, _) in enumerate(requests):
+            by_prefix.setdefault(prefix, []).append(index)
+
+        results: list[list[float]] = [[] for _ in requests]
+        with torch.inference_mode():
+            for prefix, indices in by_prefix.items():
+                prefix_ids = self._ids(prefix, add_special_tokens=True)
+                if not prefix_ids:
+                    raise ValueError(f"Prefix {prefix!r} has no tokens")
+                cache = DynamicCache()
+                first = self._forward(prefix_ids, cache, last_only=True)[-1]
+                for index in indices:
+                    ids = self._ids(requests[index][1], add_special_tokens=False)
+                    if not ids:
+                        continue
+                    scores = [float(first[ids[0]])]
+                    if len(ids) > 1:
+                        rest = self._forward(ids[:-1], cache, last_only=False)
+                        cache.crop(len(prefix_ids))
+                        scores += [
+                            float(rest[position, token_id])
+                            for position, token_id in enumerate(ids[1:])
+                        ]
+                    results[index] = scores
+        return results
+
+    def truncate_to_tokens(self, text: str, max_tokens: int) -> str:
+        """
+        Return the text cut to its first max_tokens tokens.
+
+        Args:
+            text (str):
+                The text to cut.
+            max_tokens (int):
+                The number of tokens to keep, at least 1.
+
+        Returns:
+            str: The text itself when it is short enough, otherwise its first
+                max_tokens tokens decoded.
+        """
+        if max_tokens < 1:
+            raise ValueError(f"max_tokens must be at least 1, got {max_tokens}")
+        ids = self._ids(text, add_special_tokens=False)
+        if len(ids) <= max_tokens:
+            return text
+        return self.tokenizer.decode(ids[:max_tokens])
