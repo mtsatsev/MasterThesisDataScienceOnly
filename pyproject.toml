@@ -30,7 +30,7 @@ dependencies = [
   "bm25s>=0.3.16",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
   "ruff",
   "pytest",
