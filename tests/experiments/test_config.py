@@ -220,3 +220,17 @@ class TestExperimentConfig(unittest.TestCase):
     def test_when_an_unknown_field_is_given_then_error_names_it(self):
         with self.assertRaisesRegex(ValidationError, "batch_size"):
             ExperimentConfig(**config_fields(batch_size=8))
+
+    def test_when_no_quantization_is_given_then_the_model_is_not_quantized(self):
+        self.assertIsNone(ExperimentConfig(**config_fields()).quantization)
+
+    def test_when_4bit_quantization_is_given_then_it_is_kept(self):
+        config = ExperimentConfig(**config_fields(quantization="4bit"))
+
+        self.assertEqual(config.quantization, "4bit")
+
+    def test_when_quantization_is_unknown_then_error_names_the_field(self):
+        for quantization in ("8bit", "nf4", ""):
+            with self.subTest(quantization=quantization):
+                with self.assertRaisesRegex(ValidationError, "quantization"):
+                    ExperimentConfig(**config_fields(quantization=quantization))

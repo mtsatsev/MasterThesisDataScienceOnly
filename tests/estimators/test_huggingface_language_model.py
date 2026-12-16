@@ -8,6 +8,7 @@ HF_TEST_MODEL picks the model (default "gpt2"). Each test compares against a
 reference computed with one plain forward pass, without any cache sharing.
 """
 
+import gc
 import os
 import unittest
 
@@ -50,12 +51,19 @@ DOCUMENT = (
 class TestHuggingFaceLanguageModel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-
         cls.torch = torch
         cls.tokenizer = AutoTokenizer.from_pretrained(TEST_MODEL)
-        cls.model = AutoModelForCausalLM.from_pretrained(TEST_MODEL)
-        cls.model.to("cuda" if torch.cuda.is_available() else "cpu").eval()
+        cls.model = AutoModelForCausalLM.from_pretrained(
+            TEST_MODEL, device_map="auto", dtype="auto"
+        )
+        cls.model.eval()
         cls.language_model = HuggingFaceLanguageModel(cls.model, cls.tokenizer)
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.language_model, cls.model
+        gc.collect()
+        torch.cuda.empty_cache()
 
     def full_logprobs(self, token_ids: list[int]):
         """Return log-softmax over the vocabulary at every position, no cache."""

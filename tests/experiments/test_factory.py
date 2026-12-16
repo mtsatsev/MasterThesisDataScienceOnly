@@ -144,6 +144,20 @@ class TestAtomCachePath(unittest.TestCase):
             atom_cache_path(run, estimator),
         )
 
+    def test_when_the_model_is_quantized_then_its_cache_folder_says_so(self):
+        run = config(
+            quantization="4bit",
+            estimators=[{"name": "x", "kind": "yes_no"}],
+        )
+
+        self.assertEqual(
+            atom_cache_path(run, run.estimators[0]),
+            Path(
+                "cache/atoms/meta-llama__Llama-3.1-8B-Instruct__4bit/"
+                "yes_no__temperature=1.jsonl"
+            ),
+        )
+
 
 class TestRetrievalCachePath(unittest.TestCase):
     def test_when_retriever_is_bm25_then_path_names_it_and_its_index(self):

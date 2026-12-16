@@ -8,6 +8,7 @@ HF_TEST_MODEL picks the language model (default "gpt2") and HF_TEST_ENCODER the
 E5 query encoder (default "intfloat/e5-base-v2").
 """
 
+import gc
 import os
 import tempfile
 import unittest
@@ -37,6 +38,12 @@ class TestLoadLanguageModel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.language_model = load_language_model(TEST_MODEL)
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.language_model
+        gc.collect()
+        torch.cuda.empty_cache()
 
     def test_when_a_model_is_loaded_then_it_is_a_hugging_face_language_model(self):
         self.assertIsInstance(self.language_model, HuggingFaceLanguageModel)
@@ -68,6 +75,12 @@ class TestLoadQueryEncoder(unittest.TestCase):
     def setUpClass(cls):
         cls.encoder = load_query_encoder(TEST_ENCODER)
         cls.reference = SentenceTransformer(TEST_ENCODER)
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.encoder, cls.reference
+        gc.collect()
+        torch.cuda.empty_cache()
 
     def test_when_texts_are_encoded_then_there_is_one_row_per_text(self):
         vectors = self.encoder.encode(["query: Nozick books", "query: islands"])
@@ -112,3 +125,42 @@ class TestLoadQueryEncoder(unittest.TestCase):
                 retriever.retrieve("books by Robert Nozick", 1)[0].entity,
                 "Invariances",
             )
+
+
+class TestLoadLanguageModelSettings(unittest.TestCase):
+    def test_when_quantization_is_unknown_then_error_names_it_before_loading(self):
+        with self.assertRaisesRegex(ValueError, "'8bit'"):
+            load_language_model("no/such-model", quantization="8bit")
+
+
+@unittest.skipUnless(RUN_GPU_TESTS, "Needs a real model; set RUN_GPU_TESTS=1")
+class TestLoadQuantizedLanguageModel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not torch.cuda.is_available():
+            raise unittest.SkipTest("4-bit loading needs a GPU")
+        cls.language_model = load_language_model(TEST_MODEL, quantization="4bit")
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.language_model
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    def test_when_4bit_is_asked_then_the_model_is_loaded_in_4bit(self):
+        self.assertTrue(self.language_model.model.is_loaded_in_4bit)
+
+    def test_when_4bit_is_asked_then_it_uses_nf4_with_float16_compute(self):
+        quantization = self.language_model.model.config.quantization_config
+
+        self.assertEqual(
+            (quantization.bnb_4bit_quant_type, quantization.bnb_4bit_compute_dtype),
+            ("nf4", torch.float16),
+        )
+
+    def test_when_the_model_is_quantized_then_it_still_scores_next_tokens(self):
+        (scores,) = self.language_model.next_token_logprobs(
+            ["Is the sky blue? Answer:"], [" yes", " no"]
+        )
+
+        self.assertEqual(set(scores), {" yes", " no"})
