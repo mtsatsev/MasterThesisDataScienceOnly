@@ -1,31 +1,46 @@
 import numpy as np
+import torch
 from sentence_transformers import SentenceTransformer
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 from llm_bayesian_reasoning.estimators.huggingface_language_model import (
     HuggingFaceLanguageModel,
 )
 
 
-def load_language_model(model_name: str) -> HuggingFaceLanguageModel:
+def load_language_model(
+    model_name: str, quantization: str | None = None
+) -> HuggingFaceLanguageModel:
     """
     Load a causal language model and its tokenizer once, for all estimators.
 
-    The model goes to the GPU when there is one (device_map="auto"), keeps the
-    data type it was saved in, and is put in evaluation mode.
+    The model goes to the GPU when there is one (device_map="auto") and is put in
+    evaluation mode. Without quantization it keeps the data type it was saved in;
+    with "4bit" it is loaded as the old runs did: bitsandbytes NF4 with float16
+    compute.
 
     Args:
         model_name (str):
             The Hugging Face model name or local path.
+        quantization (str | None):
+            None for full precision, or "4bit".
 
     Returns:
         HuggingFaceLanguageModel: The loaded model behind the LanguageModel
             protocol.
     """
+    if quantization not in (None, "4bit"):
+        raise ValueError(f"Unknown quantization {quantization!r}; use None or '4bit'")
+
+    settings = {"device_map": "auto", "dtype": "auto"}
+    if quantization == "4bit":
+        settings["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+        )
     tokenizer = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForCausalLM.from_pretrained(
-        model_name, device_map="auto", dtype="auto"
-    )
+    model = AutoModelForCausalLM.from_pretrained(model_name, **settings)
     model.eval()
     return HuggingFaceLanguageModel(model, tokenizer)
 

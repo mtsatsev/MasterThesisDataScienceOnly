@@ -104,6 +104,7 @@ class ExperimentConfig(BaseModel):
     top_n: int = Field(ge=1)
     ks: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
     model: str = Field(min_length=1)
+    quantization: Literal["4bit"] | None = None
     estimators: list[EstimatorConfig] = Field(min_length=1)
 
     @property

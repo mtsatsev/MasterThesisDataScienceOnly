@@ -41,7 +41,7 @@ def atom_cache_path(config: ExperimentConfig, estimator: EstimatorConfig) -> Pat
             The estimator, for its kind and settings.
 
     Returns:
-        Path: cache_dir/atoms/<model>/<kind>[__<setting>=<value>...].jsonl
+        Path: cache_dir/atoms/<model>[__<quantization>]/<kind>[__<setting>=<value>...].jsonl
     """
     parameters = inspect.signature(
         ESTIMATOR_CLASSES[estimator.kind].__init__
@@ -55,7 +55,10 @@ def atom_cache_path(config: ExperimentConfig, estimator: EstimatorConfig) -> Pat
     file_name = str(estimator.kind) + "".join(
         f"__{name}={_number(value)}" for name, value in sorted(settings.items())
     )
-    return config.cache_dir / "atoms" / _flat(config.model) / f"{file_name}.jsonl"
+    model_folder = _flat(config.model)
+    if config.quantization is not None:
+        model_folder += f"__{config.quantization}"
+    return config.cache_dir / "atoms" / model_folder / f"{file_name}.jsonl"
 
 
 def retrieval_cache_path(config: ExperimentConfig) -> Path:
