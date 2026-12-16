@@ -56,8 +56,10 @@ class FakeEstimator:
         self.probability = probability
         self.seen = []
 
-    def estimate_atoms(self, atoms: list[Atom], scored: Candidate) -> dict[str, float]:
-        self.seen.append(scored)
+    def estimate_atoms(
+        self, atoms: list[Atom], candidate: Candidate
+    ) -> dict[str, float]:
+        self.seen.append(candidate)
         return {atom.name: self.probability for atom in atoms}
 
 
@@ -154,7 +156,7 @@ class TestRunExperiment(unittest.TestCase):
 
     def test_when_an_estimator_fails_then_the_error_is_not_swallowed(self):
         class FailingEstimator:
-            def estimate_atoms(self, atoms, scored):
+            def estimate_atoms(self, atoms, candidate):
                 raise RuntimeError("model crashed")
 
         with self.assertRaisesRegex(RuntimeError, "model crashed"):

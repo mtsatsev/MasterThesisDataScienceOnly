@@ -34,7 +34,9 @@ class ResultsStore:
             try:
                 results.append(QueryResult.model_validate_json(line))
             except ValidationError as exc:
-                raise ValueError(f"{self.path}: invalid result on line {line_number}") from exc
+                raise ValueError(
+                    f"{self.path}: invalid result on line {line_number}"
+                ) from exc
         return results
 
     def completed_query_ids(self) -> set[int]:
