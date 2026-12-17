@@ -6,6 +6,12 @@ only on the server:
 
 HF_TEST_MODEL picks the model (default "gpt2"). Each test compares against a
 reference computed with one plain forward pass, without any cache sharing.
+
+A float32 model must match the reference to 1e-3. A bf16 or fp16 model may differ
+by up to 0.25 nats: computing a sequence in two passes (through the cache) rounds
+differently from one pass at ~3 significant digits, by 0.01-0.1 on Llama-3-8B.
+A real cache bug, such as a cache that is not rewound, shifts values by whole
+units, so it still fails.
 """
 
 import gc
@@ -87,9 +93,10 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
         ]
 
     def assert_close(self, actual: list[float], expected: list[float]) -> None:
+        tolerance = 1e-3 if self.model.dtype == torch.float32 else 0.25
         self.assertEqual(len(actual), len(expected))
         for got, want in zip(actual, expected):
-            self.assertAlmostEqual(got, want, places=3)
+            self.assertAlmostEqual(got, want, delta=tolerance)
 
     # next_token_logprobs
 
