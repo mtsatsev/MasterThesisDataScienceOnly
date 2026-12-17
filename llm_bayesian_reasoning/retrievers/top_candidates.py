@@ -13,7 +13,11 @@ def top_candidates(
     scores: np.ndarray, titles: list[str], texts: list[str], top_n: int
 ) -> list[Candidate]:
     """
-    Return the top_n documents by score, best first, ties in index order.
+    Return the top_n distinct entities by score, best first, ties in index order.
+
+    A title that appears again lower in the ranking (a duplicate document in the
+    index) is skipped, so the pool keeps its best-scoring copy and is still filled
+    with top_n distinct entities.
 
     Args:
         scores (np.ndarray):
@@ -28,12 +32,19 @@ def top_candidates(
     Returns:
         list[Candidate]: The documents, with their score as retrieval score.
     """
-    best = np.argsort(-scores, kind="stable")[:top_n]
-    return [
-        Candidate(
-            entity=titles[index],
-            text=texts[index],
-            retrieval_score=float(scores[index]),
+    candidates: list[Candidate] = []
+    taken: set[str] = set()
+    for index in np.argsort(-scores, kind="stable"):
+        if titles[index] in taken:
+            continue
+        taken.add(titles[index])
+        candidates.append(
+            Candidate(
+                entity=titles[index],
+                text=texts[index],
+                retrieval_score=float(scores[index]),
+            )
         )
-        for index in best
-    ]
+        if len(candidates) == top_n:
+            break
+    return candidates
