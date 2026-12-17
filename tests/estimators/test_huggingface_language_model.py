@@ -98,29 +98,67 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
         for got, want in zip(actual, expected):
             self.assertAlmostEqual(got, want, delta=tolerance)
 
-    # next_token_logprobs
+    # answer_logprobs
 
-    def test_when_prompts_are_scored_then_each_gets_exactly_the_requested_tokens(self):
-        result = self.language_model.next_token_logprobs(
+    def reference_answer(self, prompt: str, answer: str) -> float:
+        return sum(self.reference_continuation(prompt, answer))
+
+    def answer_tokens(self, answer: str) -> list[int]:
+        return self.tokenizer(answer, add_special_tokens=False)["input_ids"]
+
+    def test_when_prompts_are_scored_then_each_gets_exactly_the_requested_answers(
+        self,
+    ):
+        result = self.language_model.answer_logprobs(
             ["Is the sky blue? Answer:", "Is grass red? Answer:"], [" yes", " no"]
         )
 
         self.assertEqual([set(scores) for scores in result], [{" yes", " no"}] * 2)
 
-    def test_when_a_prompt_is_scored_then_it_matches_one_plain_forward_pass(self):
+    def test_when_an_answer_is_one_token_then_it_is_that_tokens_log_probability(
+        self,
+    ):
         prompt = f"{DOCUMENT}\n'Blade Runner' is a film. Is this phrase true or false?"
+        if len(self.answer_tokens(" True")) != 1:
+            self.skipTest("' True' is not one token for this tokenizer")
 
-        (scores,) = self.language_model.next_token_logprobs(
-            [prompt], [" True", " False"]
-        )
+        (scores,) = self.language_model.answer_logprobs([prompt], [" True"])
 
         self.assert_close(
-            [scores[" True"], scores[" False"]],
-            [
-                self.reference_next_token(prompt, " True"),
-                self.reference_next_token(prompt, " False"),
-            ],
+            [scores[" True"]], [self.reference_next_token(prompt, " True")]
         )
+
+    def test_when_an_answer_has_several_tokens_then_their_log_probabilities_add_up(
+        self,
+    ):
+        prompt = "The longest word I know is"
+        answer = " Supercalifragilistic"
+        self.assertGreater(len(self.answer_tokens(answer)), 1)
+
+        (scores,) = self.language_model.answer_logprobs([prompt], [answer])
+
+        self.assert_close([scores[answer]], [self.reference_answer(prompt, answer)])
+
+    def test_when_an_answer_is_scored_then_nothing_after_it_counts(self):
+        prompt = f"{DOCUMENT}\n'Blade Runner' is a film. Is this phrase true or false?"
+
+        (scores,) = self.language_model.answer_logprobs([prompt], [" True", " False"])
+
+        self.assert_close([scores[" True"]], [self.reference_answer(prompt, " True")])
+        longer = self.reference_answer(prompt, " True, this is a film")
+        self.assertGreater(scores[" True"] - longer, 0.5)
+
+    def test_when_other_answers_are_asked_too_then_an_answers_score_is_unchanged(
+        self,
+    ):
+        prompt = f"{DOCUMENT}\n'Blade Runner' is a film. Is this phrase true or false?"
+
+        (alone,) = self.language_model.answer_logprobs([prompt], [" True"])
+        (together,) = self.language_model.answer_logprobs(
+            [prompt], [" False", " True", " Supercalifragilistic"]
+        )
+
+        self.assert_close([together[" True"]], [alone[" True"]])
 
     def test_when_prompts_share_a_prefix_then_each_matches_being_scored_alone(self):
         prompts = [
@@ -128,38 +166,42 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
             f"Context:\n{DOCUMENT}\n\nStatement: it is a novel\n\nAnswer:",
             f"Context:\n{DOCUMENT}\n\nStatement: it is from 1982\n\nAnswer:",
         ]
+        answers = [" yes", " no", " 10"]
 
-        together = self.language_model.next_token_logprobs(prompts, [" yes", " no"])
+        together = self.language_model.answer_logprobs(prompts, answers)
 
         for prompt, scores in zip(prompts, together):
             with self.subTest(prompt=prompt[-30:]):
                 self.assert_close(
-                    [scores[" yes"], scores[" no"]],
-                    [
-                        self.reference_next_token(prompt, " yes"),
-                        self.reference_next_token(prompt, " no"),
-                    ],
+                    [scores[answer] for answer in answers],
+                    [self.reference_answer(prompt, answer) for answer in answers],
                 )
 
     def test_when_prompts_share_nothing_then_each_matches_being_scored_alone(self):
         prompts = ["Blade Runner is a film. Answer:", "Zettel is a book. Answer:"]
 
-        together = self.language_model.next_token_logprobs(prompts, [" yes"])
+        together = self.language_model.answer_logprobs(prompts, [" yes", " 7"])
 
         for prompt, scores in zip(prompts, together):
             with self.subTest(prompt=prompt):
                 self.assert_close(
-                    [scores[" yes"]], [self.reference_next_token(prompt, " yes")]
+                    [scores[" yes"], scores[" 7"]],
+                    [
+                        self.reference_answer(prompt, " yes"),
+                        self.reference_answer(prompt, " 7"),
+                    ],
                 )
 
     def test_when_no_prompt_is_given_then_result_is_empty(self):
-        self.assertEqual(self.language_model.next_token_logprobs([], [" yes"]), [])
+        self.assertEqual(self.language_model.answer_logprobs([], [" yes"]), [])
 
-    def test_when_a_token_is_not_a_single_model_token_then_error_names_it(self):
-        with self.assertRaisesRegex(ValueError, "' Supercalifragilistic'"):
-            self.language_model.next_token_logprobs(
-                ["Answer:"], [" yes", " Supercalifragilistic"]
-            )
+    def test_when_one_answer_starts_another_then_error_names_both(self):
+        with self.assertRaisesRegex(ValueError, "' yes'.*' yes indeed'"):
+            self.language_model.answer_logprobs(["Answer:"], [" yes", " yes indeed"])
+
+    def test_when_an_answer_is_empty_then_error_is_raised(self):
+        with self.assertRaisesRegex(ValueError, "empty"):
+            self.language_model.answer_logprobs(["Answer:"], [" yes", ""])
 
     # continuation_token_logprobs
 

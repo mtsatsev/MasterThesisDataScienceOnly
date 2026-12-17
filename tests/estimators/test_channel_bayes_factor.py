@@ -45,10 +45,10 @@ class FakeLanguageModel:
         self.continuation_calls = []
         self.truncate_calls = []
 
-    def next_token_logprobs(
-        self, prompts: list[str], tokens: list[str]
+    def answer_logprobs(
+        self, prompts: list[str], answers: list[str]
     ) -> list[dict[str, float]]:
-        self.next_token_calls.append((prompts, tokens))
+        self.next_token_calls.append((prompts, answers))
         return [
             {" yes": self.gaps.get(text, 0.0) - 5.0, " no": -5.0} for text in prompts
         ]

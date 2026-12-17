@@ -2,18 +2,18 @@
 
 
 class FixedNextTokenModel:
-    """Return the same next-token log-probabilities for every prompt, and remember
+    """Return the same answer log-probabilities for every prompt, and remember
     every call."""
 
     def __init__(self, logprobs: dict[str, float]):
         self.logprobs = logprobs
         self.calls = []
 
-    def next_token_logprobs(
-        self, prompts: list[str], tokens: list[str]
+    def answer_logprobs(
+        self, prompts: list[str], answers: list[str]
     ) -> list[dict[str, float]]:
-        self.calls.append((prompts, tokens))
-        return [{token: self.logprobs[token] for token in tokens} for _ in prompts]
+        self.calls.append((prompts, answers))
+        return [{answer: self.logprobs[answer] for answer in answers} for _ in prompts]
 
 
 class StoredContinuationModel:

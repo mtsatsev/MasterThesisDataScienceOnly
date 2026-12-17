@@ -60,7 +60,7 @@ class TestLoadLanguageModel(unittest.TestCase):
         self.assertEqual(device.type, "cuda")
 
     def test_when_a_model_is_loaded_then_it_scores_next_tokens(self):
-        (scores,) = self.language_model.next_token_logprobs(
+        (scores,) = self.language_model.answer_logprobs(
             ["Is the sky blue? Answer:"], [" yes", " no"]
         )
 
@@ -159,7 +159,7 @@ class TestLoadQuantizedLanguageModel(unittest.TestCase):
         )
 
     def test_when_the_model_is_quantized_then_it_still_scores_next_tokens(self):
-        (scores,) = self.language_model.next_token_logprobs(
+        (scores,) = self.language_model.answer_logprobs(
             ["Is the sky blue? Answer:"], [" yes", " no"]
         )
 
