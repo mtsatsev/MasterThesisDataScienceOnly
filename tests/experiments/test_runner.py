@@ -184,3 +184,20 @@ class TestRunExperiment(unittest.TestCase):
                     self.run_queries(top_n=top_n)
 
                 self.assertEqual(self.retriever.calls, [])
+
+    def test_when_a_progress_callback_is_given_then_it_hears_every_query_in_order(
+        self,
+    ):
+        self.run_queries(records=RECORDS[:1])
+        heard = []
+
+        run_experiment(
+            RECORDS, self.retriever, self.estimators(), 50, on_query_done=heard.append
+        )
+
+        self.assertEqual(heard, [7, 3])
+
+    def test_when_no_progress_callback_is_given_then_the_run_still_works(self):
+        self.run_queries()
+
+        self.assertEqual(self.store("yes_no").completed_query_ids(), {3, 7})

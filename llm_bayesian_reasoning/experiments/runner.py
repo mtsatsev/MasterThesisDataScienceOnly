@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from llm_bayesian_reasoning.estimators.atom_estimator import AtomEstimator
 from llm_bayesian_reasoning.experiments.results_store import ResultsStore
 from llm_bayesian_reasoning.pipeline.score_pool import score_pool
@@ -11,6 +13,7 @@ def run_experiment(
     retriever: Retriever,
     estimators: dict[str, tuple[AtomEstimator, ResultsStore]],
     top_n: int,
+    on_query_done: Callable[[int], None] | None = None,
 ) -> None:
     """
     Retrieve each query once and let every estimator score that same pool.
@@ -29,6 +32,9 @@ def run_experiment(
             store for its results.
         top_n (int):
             The pool size, at least 1.
+        on_query_done (Callable[[int], None] | None):
+            Called with each query id once that query is done or skipped, e.g. to
+            advance a progress bar.
     """
     check_top_n(top_n)
     if not estimators:
@@ -41,9 +47,10 @@ def run_experiment(
         missing = [
             name for name in estimators if record.query_id not in completed[name]
         ]
-        if not missing:
-            continue
-        pool = retriever.retrieve(record.query, top_n)
-        for name in missing:
-            estimator, store = estimators[name]
-            store.append(score_pool(record, pool, estimator))
+        if missing:
+            pool = retriever.retrieve(record.query, top_n)
+            for name in missing:
+                estimator, store = estimators[name]
+                store.append(score_pool(record, pool, estimator))
+        if on_query_done is not None:
+            on_query_done(record.query_id)
