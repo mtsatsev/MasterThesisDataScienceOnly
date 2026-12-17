@@ -68,7 +68,7 @@ class ThreeWayEstimator:
             dict[str, float]: The probability that each atom holds.
         """
         prompts = [_build_prompt(atom, candidate) for atom in atoms]
-        logprobs = self.language_model.next_token_logprobs(prompts, LABEL_TOKENS)
+        logprobs = self.language_model.answer_logprobs(prompts, LABEL_TOKENS)
         probabilities = {}
         for atom, token_logprobs in zip(atoms, logprobs):
             supported, _, unknown = softmax(

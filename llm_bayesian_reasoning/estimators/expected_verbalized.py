@@ -48,7 +48,7 @@ class ExpectedVerbalizedEstimator:
             dict[str, float]: The probability that each atom holds.
         """
         prompts = [_build_prompt(atom, candidate) for atom in atoms]
-        logprobs = self.language_model.next_token_logprobs(prompts, SCORE_TOKENS)
+        logprobs = self.language_model.answer_logprobs(prompts, SCORE_TOKENS)
         probabilities = {}
         for atom, token_logprobs in zip(atoms, logprobs):
             weights = softmax([token_logprobs[token] for token in SCORE_TOKENS])

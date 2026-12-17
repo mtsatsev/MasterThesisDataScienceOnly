@@ -63,9 +63,7 @@ class YesNoEstimator:
             dict[str, float]: The probability that each atom holds.
         """
         prompts = [build_yes_no_prompt(atom.text, candidate) for atom in atoms]
-        logprobs = self.language_model.next_token_logprobs(
-            prompts, [YES_TOKEN, NO_TOKEN]
-        )
+        logprobs = self.language_model.answer_logprobs(prompts, [YES_TOKEN, NO_TOKEN])
         return {
             atom.name: sigmoid(
                 (token_logprobs[YES_TOKEN] - token_logprobs[NO_TOKEN])

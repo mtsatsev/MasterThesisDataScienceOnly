@@ -62,7 +62,7 @@ class TrueFalseEstimator:
             dict[str, float]: The probability that each atom holds.
         """
         prompts = [_build_prompt(atom, candidate) for atom in atoms]
-        logprobs = self.language_model.next_token_logprobs(
+        logprobs = self.language_model.answer_logprobs(
             prompts, [TRUE_TOKEN, FALSE_TOKEN]
         )
         return {

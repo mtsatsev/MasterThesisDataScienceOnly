@@ -47,9 +47,7 @@ class NegationConsistentYesNoEstimator:
             prompts.append(build_yes_no_prompt(atom.text, candidate))
             prompts.append(build_yes_no_prompt(atom.negated_text, candidate))
 
-        logprobs = self.language_model.next_token_logprobs(
-            prompts, [YES_TOKEN, NO_TOKEN]
-        )
+        logprobs = self.language_model.answer_logprobs(prompts, [YES_TOKEN, NO_TOKEN])
         gaps = [
             token_logprobs[YES_TOKEN] - token_logprobs[NO_TOKEN]
             for token_logprobs in logprobs

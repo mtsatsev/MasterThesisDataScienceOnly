@@ -35,28 +35,42 @@ class HuggingFaceLanguageModel:
         ).logits[0]
         return torch.log_softmax(logits.float(), dim=-1)
 
-    def next_token_logprobs(
-        self, prompts: list[str], tokens: list[str]
+    def answer_logprobs(
+        self, prompts: list[str], answers: list[str]
     ) -> list[dict[str, float]]:
         """
-        Return, per prompt, the log-probability of each token coming next.
+        Return, per prompt, the log-probability of each answer text coming next.
+
+        An answer's score is the sum of the log-probabilities of exactly its own
+        tokens after the prompt; nothing after the answer is scored. A one-token
+        answer is therefore that token's next-token log-probability. The prompts'
+        shared token prefix is computed once, and each prompt's cache is reused for
+        its answers.
 
         Args:
             prompts (list[str]):
                 The prompts, tokenized with the model's special tokens.
-            tokens (list[str]):
-                The candidate next tokens; each must be a single model token.
+            answers (list[str]):
+                The answer texts, tokenized without special tokens; none may be
+                empty or start another answer.
 
         Returns:
-            list[dict[str, float]]: One dictionary per prompt, mapping each token
+            list[dict[str, float]]: One dictionary per prompt, mapping each answer
                 to its log-probability.
         """
-        token_ids = {}
-        for token in tokens:
-            ids = self._ids(token, add_special_tokens=False)
-            if len(ids) != 1:
-                raise ValueError(f"Token {token!r} is not a single model token: {ids}")
-            token_ids[token] = ids[0]
+        answer_ids = {}
+        for answer in answers:
+            ids = self._ids(answer, add_special_tokens=False)
+            if not ids:
+                raise ValueError(f"Answer {answer!r} is empty")
+            answer_ids[answer] = ids
+        for first, first_ids in answer_ids.items():
+            for second, second_ids in answer_ids.items():
+                if first != second and second_ids[: len(first_ids)] == first_ids:
+                    raise ValueError(
+                        f"Answer {first!r} starts answer {second!r}, so their "
+                        "probabilities overlap"
+                    )
         if not prompts:
             return []
 
@@ -78,14 +92,20 @@ class HuggingFaceLanguageModel:
             if shared > 0:
                 self._forward(prompt_ids[0][:shared], cache, last_only=True)
             for ids in prompt_ids:
-                logprobs = self._forward(ids[shared:], cache, last_only=True)[-1]
+                last = self._forward(ids[shared:], cache, last_only=True)[-1]
+                scores = {}
+                for answer, tokens in answer_ids.items():
+                    total = float(last[tokens[0]])
+                    if len(tokens) > 1:
+                        rest = self._forward(tokens[:-1], cache, last_only=False)
+                        cache.crop(len(ids))
+                        total += sum(
+                            float(rest[position, token])
+                            for position, token in enumerate(tokens[1:])
+                        )
+                    scores[answer] = total
                 cache.crop(shared)
-                results.append(
-                    {
-                        token: float(logprobs[index])
-                        for token, index in token_ids.items()
-                    }
-                )
+                results.append(scores)
         return results
 
     def continuation_token_logprobs(

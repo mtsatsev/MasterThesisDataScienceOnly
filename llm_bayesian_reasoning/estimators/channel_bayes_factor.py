@@ -64,7 +64,7 @@ class ChannelBayesFactorEstimator:
             )
             for atom in atoms
         ]
-        prior_logprobs = self.language_model.next_token_logprobs(
+        prior_logprobs = self.language_model.answer_logprobs(
             prior_prompts, [YES_TOKEN, NO_TOKEN]
         )
         priors = [
