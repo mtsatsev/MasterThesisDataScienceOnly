@@ -54,7 +54,7 @@ RESULTS = [
 ]
 
 
-class TestPerQueryMetrics(unittest.TestCase):
+class TestPerQueryMetricsRows(unittest.TestCase):
     def test_when_results_are_given_then_there_is_one_row_per_result_in_order(self):
         rows = per_query_metrics([RESULTS[1], RESULTS[0]], RECORDS, [1, 10])
 
@@ -68,6 +68,11 @@ class TestPerQueryMetrics(unittest.TestCase):
             [("_ or _", "films"), ("_ that are not _", "plants")],
         )
 
+    def test_when_there_are_no_results_then_there_are_no_rows(self):
+        self.assertEqual(per_query_metrics([], RECORDS, [1]), [])
+
+
+class TestPerQueryMetricsMatchAverages(unittest.TestCase):
     def test_when_a_row_is_made_then_it_has_the_same_metrics_as_the_averages(self):
         (row,) = per_query_metrics(RESULTS[:1], RECORDS, [1, 10])
 
@@ -95,9 +100,8 @@ class TestPerQueryMetrics(unittest.TestCase):
 
         self.assertEqual(set(rows[2].metrics.values()), {0.0})
 
-    def test_when_there_are_no_results_then_there_are_no_rows(self):
-        self.assertEqual(per_query_metrics([], RECORDS, [1]), [])
 
+class TestPerQueryMetricsErrors(unittest.TestCase):
     def test_when_a_result_has_no_record_then_error_names_the_query(self):
         with self.assertRaisesRegex(ValueError, "query id 9"):
             per_query_metrics([result(9, ["A"], ["A"])], RECORDS, [1])
@@ -110,6 +114,8 @@ class TestPerQueryMetrics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "k.*0"):
             per_query_metrics(RESULTS, RECORDS, [0])
 
+
+class TestQueryMetricsModel(unittest.TestCase):
     def test_when_a_row_is_written_to_json_then_reading_it_back_gives_an_equal_row(
         self,
     ):
