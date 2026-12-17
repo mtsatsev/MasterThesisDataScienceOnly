@@ -75,7 +75,7 @@ class HuggingFaceLanguageModel:
             return []
 
         prompt_ids = [self._ids(prompt, add_special_tokens=True) for prompt in prompts]
-        shared = min(len(ids) for ids in prompt_ids) - 1
+        shared = min(len(ids) for ids in prompt_ids) - 1 if len(prompts) > 1 else 0
         for ids in prompt_ids[1:]:
             shared = next(
                 (
@@ -93,20 +93,61 @@ class HuggingFaceLanguageModel:
                 self._forward(prompt_ids[0][:shared], cache, last_only=True)
             for ids in prompt_ids:
                 last = self._forward(ids[shared:], cache, last_only=True)[-1]
-                scores = {}
-                for answer, tokens in answer_ids.items():
-                    total = float(last[tokens[0]])
-                    if len(tokens) > 1:
-                        rest = self._forward(tokens[:-1], cache, last_only=False)
-                        cache.crop(len(ids))
-                        total += sum(
-                            float(rest[position, token])
-                            for position, token in enumerate(tokens[1:])
-                        )
-                    scores[answer] = total
+                results.append(self._score_answers(last, cache, len(ids), answer_ids))
                 cache.crop(shared)
-                results.append(scores)
         return results
+
+    def _score_answers(
+        self,
+        first_logprobs: torch.Tensor,
+        cache: DynamicCache,
+        prompt_length: int,
+        answer_ids: dict[str, list[int]],
+    ) -> dict[str, float]:
+        """
+        Sum each answer's token log-probabilities after a prompt already in the
+        cache, feeding every distinct shared answer prefix only once.
+
+        The answers form a tree of token prefixes; each prefix that some answer
+        continues past is fed once, and its next-token distribution scores the
+        next token of every answer below it. The cache is cropped back to the
+        prompt afterwards.
+
+        Args:
+            first_logprobs (torch.Tensor):
+                The next-token log-probabilities at the prompt's last position.
+            cache (DynamicCache):
+                The cache holding exactly the prompt.
+            prompt_length (int):
+                The prompt's number of tokens.
+            answer_ids (dict[str, list[int]]):
+                The token ids of each answer.
+
+        Returns:
+            dict[str, float]: The log-probability of each answer.
+        """
+        scores = {
+            answer: float(first_logprobs[tokens[0]])
+            for answer, tokens in answer_ids.items()
+        }
+
+        def expand(path: tuple[int, ...]) -> None:
+            logprobs = self._forward([path[-1]], cache, last_only=True)[-1]
+            children = set()
+            for answer, tokens in answer_ids.items():
+                if len(tokens) > len(path) and tuple(tokens[: len(path)]) == path:
+                    scores[answer] += float(logprobs[tokens[len(path)]])
+                    if len(tokens) > len(path) + 1:
+                        children.add(tuple(tokens[: len(path) + 1]))
+            for child in sorted(children):
+                expand(child)
+                cache.crop(prompt_length + len(path))
+
+        roots = {(tokens[0],) for tokens in answer_ids.values() if len(tokens) > 1}
+        for root in sorted(roots):
+            expand(root)
+            cache.crop(prompt_length)
+        return scores
 
     def continuation_token_logprobs(
         self, requests: list[tuple[str, str]]

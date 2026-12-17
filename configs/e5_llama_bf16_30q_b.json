@@ -1,0 +1,35 @@
+{
+  "name": "e5_llama_bf16_30q_b",
+  "records_path": "llm_bayesian_reasoning/data/records/test_records_30q.jsonl",
+  "output_dir": "results",
+  "cache_dir": "cache",
+  "retriever": {
+    "kind": "e5",
+    "index_path": "index/e5",
+    "query_encoder": "intfloat/e5-base-v2"
+  },
+  "top_n": 50,
+  "ks": [
+    1,
+    10
+  ],
+  "model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+  "estimators": [
+    {
+      "name": "expected_verbalized",
+      "kind": "expected_verbalized"
+    },
+    {
+      "name": "pmi_evidence_gain",
+      "kind": "pmi_evidence_gain"
+    },
+    {
+      "name": "three_way",
+      "kind": "three_way"
+    },
+    {
+      "name": "yes_no",
+      "kind": "yes_no"
+    }
+  ]
+}

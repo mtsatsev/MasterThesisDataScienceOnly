@@ -192,6 +192,41 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
                     ],
                 )
 
+    def count_forward_passes(self, call) -> int:
+        """Run call and return how many times the model ran a forward pass."""
+        passes = []
+        handle = self.model.register_forward_pre_hook(lambda *_: passes.append(1))
+        try:
+            call()
+        finally:
+            handle.remove()
+        return len(passes)
+
+    def test_when_answers_share_leading_tokens_then_those_are_computed_once(self):
+        answers = [" New York", " New Delhi", " New Orleans", " Paris"]
+        prefixes = {
+            tuple(self.answer_tokens(answer)[:length])
+            for answer in answers
+            for length in range(1, len(self.answer_tokens(answer)))
+        }
+
+        passes = self.count_forward_passes(
+            lambda: self.language_model.answer_logprobs(["A city:"], answers)
+        )
+
+        self.assertEqual(passes, 1 + len(prefixes))
+
+    def test_when_answers_share_leading_tokens_then_scores_match_the_reference(self):
+        prompt = "A famous city:"
+        answers = [" New York", " New Delhi", " New Orleans", " Paris"]
+
+        (scores,) = self.language_model.answer_logprobs([prompt], answers)
+
+        self.assert_close(
+            [scores[answer] for answer in answers],
+            [self.reference_answer(prompt, answer) for answer in answers],
+        )
+
     def test_when_no_prompt_is_given_then_result_is_empty(self):
         self.assertEqual(self.language_model.answer_logprobs([], [" yes"]), [])
 

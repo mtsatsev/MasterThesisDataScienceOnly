@@ -1,7 +1,6 @@
 from pathlib import Path
 
-from pydantic import ValidationError
-
+from llm_bayesian_reasoning.experiments.jsonl_file import append_jsonl, read_jsonl
 from llm_bayesian_reasoning.pipeline.score_pool import QueryResult
 
 
@@ -15,12 +14,7 @@ class ResultsStore:
                 The JSON Lines file, created on the first append.
         """
         self.path = path
-
-    def _complete_lines(self) -> list[str]:
-        """Return every line that ends in a newline; a cut-off last line is left out."""
-        if not self.path.exists():
-            return []
-        return self.path.read_text(encoding="utf-8").split("\n")[:-1]
+        self._completed: set[int] | None = None
 
     def load(self) -> list[QueryResult]:
         """
@@ -29,24 +23,21 @@ class ResultsStore:
         Returns:
             list[QueryResult]: The results, without a cut-off last line.
         """
-        results = []
-        for line_number, line in enumerate(self._complete_lines(), start=1):
-            try:
-                results.append(QueryResult.model_validate_json(line))
-            except ValidationError as exc:
-                raise ValueError(
-                    f"{self.path}: invalid result on line {line_number}"
-                ) from exc
-        return results
+        return read_jsonl(self.path, QueryResult, "result")
 
     def completed_query_ids(self) -> set[int]:
         """
         Return the ids of the queries that already have a stored result.
 
+        The file is read on the first call; later appends through this store keep
+        the set up to date, so no append re-reads the file.
+
         Returns:
             set[int]: The completed query ids.
         """
-        return {result.query_id for result in self.load()}
+        if self._completed is None:
+            self._completed = {result.query_id for result in self.load()}
+        return set(self._completed)
 
     def append(self, result: QueryResult) -> None:
         """
@@ -59,10 +50,5 @@ class ResultsStore:
         if result.query_id in self.completed_query_ids():
             raise ValueError(f"{self.path} already has query id {result.query_id}")
 
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():
-            text = self.path.read_text(encoding="utf-8")
-            if not text.endswith("\n"):
-                self.path.write_text(text[: text.rfind("\n") + 1], encoding="utf-8")
-        with self.path.open("a", encoding="utf-8") as file:
-            file.write(result.model_dump_json() + "\n")
+        append_jsonl(self.path, [result])
+        self._completed.add(result.query_id)
