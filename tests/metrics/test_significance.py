@@ -6,7 +6,8 @@ from llm_bayesian_reasoning.metrics.significance import (
 )
 
 SPREAD = [0.30, -0.10, 0.05, 0.20, 0.00, 0.15, -0.05, 0.25, 0.10, 0.05]
-
+BASELINE = [0.20, 0.40, 0.10, 0.50, 0.30, 0.00, 0.60, 0.25, 0.35, 0.15]
+NOISY = [0.25, 0.36, 0.16, 0.45, 0.31, 0.06, 0.55, 0.29, 0.32, 0.20]
 
 class TestPairedBootstrapInterval(unittest.TestCase):
     def test_when_every_difference_is_the_same_then_the_interval_is_that_value(self):
@@ -97,3 +98,62 @@ class TestPairedBootstrapIntervalErrors(unittest.TestCase):
             with self.subTest(confidence=confidence):
                 with self.assertRaisesRegex(ValueError, "confidence"):
                     paired_bootstrap_interval(SPREAD, confidence=confidence)
+
+class TestPairedRandomizationTest(unittest.TestCase):
+    def test_when_both_score_the_same_on_every_query_then_p_is_one(self):
+        self.assertEqual(paired_randomization_test(BASELINE, BASELINE), 1.0)
+
+    def test_when_one_is_better_on_every_query_then_p_is_tiny(self):
+        better = [0.1 + value for value in BASELINE * 3]
+
+        self.assertLess(paired_randomization_test(better, BASELINE * 3), 0.001)
+
+    def test_when_one_is_better_on_every_query_then_p_is_still_above_zero(self):
+        better = [0.1 + value for value in BASELINE * 3]
+
+        self.assertGreater(paired_randomization_test(better, BASELINE * 3), 0.0)
+
+    def test_when_differences_are_one_two_three_then_p_is_a_quarter(self):
+        p_value = paired_randomization_test(
+            [1.0, 2.0, 3.0], [0.0, 0.0, 0.0], samples=20_000
+        )
+
+        self.assertAlmostEqual(p_value, 0.25, delta=0.02)
+
+    def test_when_differences_go_both_ways_then_p_is_large(self):
+        self.assertGreater(paired_randomization_test(NOISY, BASELINE), 0.2)
+
+    def test_when_the_two_are_swapped_then_p_is_the_same(self):
+        self.assertEqual(
+            paired_randomization_test(NOISY, BASELINE),
+            paired_randomization_test(BASELINE, NOISY),
+        )
+
+    def test_when_the_seed_is_the_same_then_p_is_the_same(self):
+        self.assertEqual(
+            paired_randomization_test(NOISY, BASELINE, seed=3),
+            paired_randomization_test(NOISY, BASELINE, seed=3),
+        )
+
+    def test_when_the_seed_differs_then_the_shuffles_differ(self):
+        self.assertNotEqual(
+            paired_randomization_test(NOISY, BASELINE, samples=200, seed=1),
+            paired_randomization_test(NOISY, BASELINE, samples=200, seed=2),
+        )
+
+    def test_when_p_is_returned_then_it_is_a_plain_float(self):
+        self.assertIs(type(paired_randomization_test(NOISY, BASELINE)), float)
+
+
+class TestPairedRandomizationTestErrors(unittest.TestCase):
+    def test_when_the_lists_differ_in_length_then_error_names_both_lengths(self):
+        with self.assertRaisesRegex(ValueError, "3 and 2"):
+            paired_randomization_test([0.1, 0.2, 0.3], [0.1, 0.2])
+
+    def test_when_there_are_no_queries_then_error_is_raised(self):
+        with self.assertRaisesRegex(ValueError, "no"):
+            paired_randomization_test([], [])
+
+    def test_when_samples_is_below_one_then_error_names_it(self):
+        with self.assertRaisesRegex(ValueError, "samples"):
+            paired_randomization_test(NOISY, BASELINE, samples=0)
