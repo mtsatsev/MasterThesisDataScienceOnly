@@ -9,6 +9,7 @@ SPREAD = [0.30, -0.10, 0.05, 0.20, 0.00, 0.15, -0.05, 0.25, 0.10, 0.05]
 BASELINE = [0.20, 0.40, 0.10, 0.50, 0.30, 0.00, 0.60, 0.25, 0.35, 0.15]
 NOISY = [0.25, 0.36, 0.16, 0.45, 0.31, 0.06, 0.55, 0.29, 0.32, 0.20]
 
+
 class TestPairedBootstrapInterval(unittest.TestCase):
     def test_when_every_difference_is_the_same_then_the_interval_is_that_value(self):
         low, high = paired_bootstrap_interval([0.2] * 30)
@@ -98,6 +99,7 @@ class TestPairedBootstrapIntervalErrors(unittest.TestCase):
             with self.subTest(confidence=confidence):
                 with self.assertRaisesRegex(ValueError, "confidence"):
                     paired_bootstrap_interval(SPREAD, confidence=confidence)
+
 
 class TestPairedRandomizationTest(unittest.TestCase):
     def test_when_both_score_the_same_on_every_query_then_p_is_one(self):
