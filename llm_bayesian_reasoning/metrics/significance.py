@@ -1,0 +1,43 @@
+import numpy as np
+
+
+def paired_bootstrap_interval(
+    differences: list[float],
+    samples: int = 10_000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float]:
+    """
+    Return a percentile bootstrap confidence interval for the mean difference.
+
+    The queries are resampled with replacement; the interval holds the middle
+    `confidence` share of the resampled means, with an equal tail on each side.
+    The fixed seed makes the same differences always give the same interval.
+
+    Args:
+        differences (list[float]):
+            The per-query differences, e.g. estimator minus baseline.
+        samples (int):
+            How many resamples to draw, at least 1.
+        confidence (float):
+            The interval's coverage, strictly between 0 and 1.
+        seed (int):
+            The random seed.
+
+    Returns:
+        tuple[float, float]: The lower and upper end of the interval.
+    """
+    if not differences:
+        raise ValueError("There are no differences to resample")
+    if samples < 1:
+        raise ValueError(f"samples must be at least 1, got {samples}")
+    if not 0 < confidence < 1:
+        raise ValueError(f"confidence must be between 0 and 1, got {confidence}")
+
+    values = np.asarray(differences, dtype=float)
+    rng = np.random.default_rng(seed)
+    resampled = rng.integers(0, len(values), size=(samples, len(values)))
+    means = values[resampled].mean(axis=1)
+    tail = (1 - confidence) / 2
+    low, high = np.quantile(means, [tail, 1 - tail])
+    return float(low), float(high)
