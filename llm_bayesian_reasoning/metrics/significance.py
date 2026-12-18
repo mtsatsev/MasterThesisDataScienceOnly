@@ -86,3 +86,32 @@ def paired_randomization_test(
     flipped = np.abs((signs * differences).mean(axis=1))
     extreme = np.count_nonzero(flipped >= observed)
     return float((extreme + 1) / (samples + 1))
+
+
+def holm_adjusted(p_values: list[float]) -> list[float]:
+    """
+    Return Holm-adjusted p-values, in the order given.
+
+    The p-values are sorted from smallest to largest; the i-th smallest (from 0)
+    is multiplied by m - i, the results are made non-decreasing in that order and
+    capped at 1. An adjusted p below 0.05 is then significant at 0.05 for the
+    whole family of tests together.
+
+    Args:
+        p_values (list[float]):
+            The raw p-values of one family of tests, each in [0, 1].
+
+    Returns:
+        list[float]: The adjusted p-values, one per input, in input order.
+    """
+    for p_value in p_values:
+        if not 0 <= p_value <= 1:
+            raise ValueError(f"A p-value must be in [0, 1], got {p_value}")
+
+    count = len(p_values)
+    adjusted = [0.0] * count
+    running = 0.0
+    for rank, index in enumerate(sorted(range(count), key=p_values.__getitem__)):
+        running = max(running, min(1.0, (count - rank) * p_values[index]))
+        adjusted[index] = float(running)
+    return adjusted
