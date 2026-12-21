@@ -214,12 +214,10 @@ def to_latex(table: ResultTable, caption: str, label: str) -> str:
     """
     columns = [OVERALL, *table.groups]
     estimators = [row for row in table.rows if row.name not in REFERENCE_ROWS]
-    best_score = max(f"{row.score:.3f}" for row in estimators)
+    best_score = f"{max(row.score for row in estimators):.3f}"
     compared = [row for row in estimators if row.deltas]
     best_delta = {
-        column: max(
-            f"{row.deltas[column].comparison.difference:.3f}" for row in compared
-        )
+        column: f"{max(row.deltas[column].comparison.difference for row in compared):.3f}"
         for column in columns
     }
 
@@ -254,7 +252,7 @@ def to_latex(table: ResultTable, caption: str, label: str) -> str:
         + r" \\"
     )
     footnote = (
-        r"\footnotesize $^{*}$ Holm-adjusted $p < 0.05$ against "
+        r"\par\footnotesize $^{*}$ Holm-adjusted $p < 0.05$ against "
         rf"{_escape(table.baseline)} (paired randomization test, per table)."
     )
     return "\n".join(

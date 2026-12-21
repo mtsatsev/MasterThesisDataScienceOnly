@@ -1,6 +1,10 @@
 import torch
 from transformers import DynamicCache, PreTrainedModel, PreTrainedTokenizerBase
 
+# Longer prompts enter the cache in pieces of this size. Memory for one pass grows
+# with its length: 33k tokens at once need ~3 GB more than the cache itself.
+PREFILL_CHUNK_TOKENS = 4096
+
 
 class HuggingFaceLanguageModel:
     """The LanguageModel protocol on a Hugging Face causal language model, reusing
@@ -34,6 +38,27 @@ class HuggingFaceLanguageModel:
             logits_to_keep=1 if last_only else 0,
         ).logits[0]
         return torch.log_softmax(logits.float(), dim=-1)
+
+    def _prefill(self, ids: list[int], cache: DynamicCache) -> torch.Tensor:
+        """
+        Add ids to the cache, at most PREFILL_CHUNK_TOKENS per pass.
+
+        Every token still attends to all tokens before it, so this limits memory
+        without truncating anything.
+
+        Args:
+            ids (list[int]):
+                The token ids to add, at least one.
+            cache (DynamicCache):
+                The cache to extend.
+
+        Returns:
+            torch.Tensor: The next-token log-probabilities after the last id.
+        """
+        for start in range(0, len(ids), PREFILL_CHUNK_TOKENS):
+            chunk = ids[start : start + PREFILL_CHUNK_TOKENS]
+            logprobs = self._forward(chunk, cache, last_only=True)
+        return logprobs[-1]
 
     def answer_logprobs(
         self, prompts: list[str], answers: list[str]
@@ -90,9 +115,9 @@ class HuggingFaceLanguageModel:
         cache = DynamicCache()
         with torch.inference_mode():
             if shared > 0:
-                self._forward(prompt_ids[0][:shared], cache, last_only=True)
+                self._prefill(prompt_ids[0][:shared], cache)
             for ids in prompt_ids:
-                last = self._forward(ids[shared:], cache, last_only=True)[-1]
+                last = self._prefill(ids[shared:], cache)
                 results.append(self._score_answers(last, cache, len(ids), answer_ids))
                 cache.crop(shared)
         return results
@@ -131,7 +156,13 @@ class HuggingFaceLanguageModel:
             for answer, tokens in answer_ids.items()
         }
 
-        def expand(path: tuple[int, ...]) -> None:
+        pending = sorted(
+            {(tokens[0],) for tokens in answer_ids.values() if len(tokens) > 1},
+            reverse=True,
+        )
+        while pending:
+            path = pending.pop()
+            cache.crop(prompt_length + len(path) - 1)
             logprobs = self._forward([path[-1]], cache, last_only=True)[-1]
             children = set()
             for answer, tokens in answer_ids.items():
@@ -139,14 +170,8 @@ class HuggingFaceLanguageModel:
                     scores[answer] += float(logprobs[tokens[len(path)]])
                     if len(tokens) > len(path) + 1:
                         children.add(tuple(tokens[: len(path) + 1]))
-            for child in sorted(children):
-                expand(child)
-                cache.crop(prompt_length + len(path))
-
-        roots = {(tokens[0],) for tokens in answer_ids.values() if len(tokens) > 1}
-        for root in sorted(roots):
-            expand(root)
-            cache.crop(prompt_length)
+            pending.extend(sorted(children, reverse=True))
+        cache.crop(prompt_length)
         return scores
 
     def continuation_token_logprobs(
@@ -179,7 +204,7 @@ class HuggingFaceLanguageModel:
                 if not prefix_ids:
                     raise ValueError(f"Prefix {prefix!r} has no tokens")
                 cache = DynamicCache()
-                first = self._forward(prefix_ids, cache, last_only=True)[-1]
+                first = self._prefill(prefix_ids, cache)
                 for index in indices:
                     ids = self._ids(requests[index][1], add_special_tokens=False)
                     if not ids:

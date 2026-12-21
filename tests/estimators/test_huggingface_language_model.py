@@ -17,10 +17,12 @@ units, so it still fails.
 import gc
 import os
 import unittest
+from unittest.mock import patch
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from llm_bayesian_reasoning.estimators import huggingface_language_model
 from llm_bayesian_reasoning.estimators.atom_estimator import Candidate
 from llm_bayesian_reasoning.estimators.channel_bayes_factor import (
     ChannelBayesFactorEstimator,
@@ -191,6 +193,22 @@ class TestHuggingFaceLanguageModel(unittest.TestCase):
                         self.reference_answer(prompt, " 7"),
                     ],
                 )
+
+    def test_when_a_prompt_is_fed_in_chunks_then_it_matches_one_plain_forward_pass(
+        self,
+    ):
+        prompt = f"{DOCUMENT} Is Blade Runner a film? Answer:"
+
+        with patch.object(huggingface_language_model, "PREFILL_CHUNK_TOKENS", 7):
+            (scores,) = self.language_model.answer_logprobs([prompt], [" yes", " no"])
+
+        self.assert_close(
+            [scores[" yes"], scores[" no"]],
+            [
+                self.reference_answer(prompt, " yes"),
+                self.reference_answer(prompt, " no"),
+            ],
+        )
 
     def count_forward_passes(self, call) -> int:
         """Run call and return how many times the model ran a forward pass."""

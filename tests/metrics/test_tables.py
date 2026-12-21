@@ -302,6 +302,7 @@ class TestToLatexLayout(unittest.TestCase):
     def test_when_written_then_footnote_explains_the_marker_against_the_baseline(self):
         (note,) = [line for line in self.lines if "Holm" in line]
 
+        self.assertTrue(note.startswith(r"\par"), "the note must be under the table")
         self.assertIn(r"$^{*}$", note)
         self.assertIn(r"$p < 0.05$", note)
         self.assertIn(r"true\_false", note)
@@ -338,6 +339,19 @@ class TestToLatexRows(unittest.TestCase):
             rf"three\_way & 0.155 & {' & '.join([delta] * 5)} & 0.31 \\",
             self.lines,
         )
+
+    def test_when_every_estimator_loses_then_the_smallest_loss_is_bold(self):
+        per_query = {
+            "true_false": rows(baseline_score),
+            "yes_no": rows(lambda q: baseline_score(q) - 0.02),
+            "three_way": rows(lambda q: baseline_score(q) - 0.08),
+        }
+        table = result_table(per_query, "true_false", METRIC, samples=SAMPLES)
+
+        latex = to_latex(table, caption="Losses", label="tab:losses")
+
+        self.assertIn(r"\textbf{$-$0.020}", latex)
+        self.assertNotIn(r"\textbf{$-$0.080}", latex)
 
     def test_when_a_row_has_no_deltas_then_its_delta_cells_are_blank(self):
         blanks = " & ".join([""] * 5)
