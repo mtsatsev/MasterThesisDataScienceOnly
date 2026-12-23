@@ -20,6 +20,7 @@ QUERY_VECTORS = {
     "query: Nozick books": [2.0, 0.0],
     "query: tied": [1.0, 1.0],
 }
+PASSAGE_VECTORS = {f"passage: {text}": vector for _, text, vector in DOCUMENTS}
 
 
 class FakeQueryEncoder:
@@ -175,3 +176,96 @@ class TestE5Retriever(unittest.TestCase):
         self.assertEqual(
             (candidate.entity, candidate.text), ("Annobón", "Annobón is an island.")
         )
+
+
+class FakePassageEncoder:
+    """Return stored vectors for known passages and remember every call."""
+
+    def __init__(self):
+        self.calls = []
+
+    def encode(self, texts: list[str]) -> np.ndarray:
+        self.calls.append(texts)
+        return np.array([PASSAGE_VECTORS[text] for text in texts])
+
+
+class TestE5RetrieverBuild(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.index_path = Path(directory.name) / "nested" / "e5"
+        self.titles = [doc[0] for doc in DOCUMENTS]
+        self.texts = [doc[1] for doc in DOCUMENTS]
+        self.encoder = FakePassageEncoder()
+
+    def build(self) -> None:
+        E5Retriever.build(self.titles, self.texts, self.index_path, self.encoder)
+
+    def test_when_index_is_built_then_retrieval_ranks_like_a_hand_written_index(self):
+        self.build()
+        expected_path = self.index_path.with_name("expected")
+        expected_path.mkdir()
+        write_index(expected_path)
+
+        built = E5Retriever(self.index_path, FakeQueryEncoder())
+        expected = E5Retriever(expected_path, FakeQueryEncoder())
+
+        self.assertEqual(
+            built.retrieve("Nozick books", 4), expected.retrieve("Nozick books", 4)
+        )
+
+    def test_when_index_is_built_then_each_text_is_encoded_once_with_passage_prefix(
+        self,
+    ):
+        self.build()
+
+        encoded = [text for call in self.encoder.calls for text in call]
+        self.assertEqual(encoded, [f"passage: {text}" for text in self.texts])
+
+    def test_when_index_is_built_then_raw_embeddings_are_saved_in_document_order(self):
+        self.build()
+
+        np.testing.assert_array_equal(
+            np.load(self.index_path / "embeddings.npy"),
+            np.array([doc[2] for doc in DOCUMENTS]),
+        )
+
+    def test_when_index_is_built_then_titles_and_texts_are_saved_in_document_order(
+        self,
+    ):
+        self.build()
+
+        titles = [
+            json.loads(line)["title"]
+            for line in (self.index_path / "titles.jsonl")
+            .read_text("utf-8")
+            .splitlines()
+        ]
+        texts = [
+            json.loads(line)["entity"]
+            for line in (self.index_path / "entities.jsonl")
+            .read_text("utf-8")
+            .splitlines()
+        ]
+        self.assertEqual((titles, texts), (self.titles, self.texts))
+
+    def test_when_titles_and_texts_differ_in_length_then_error_names_both_counts(
+        self,
+    ):
+        with self.assertRaisesRegex(ValueError, "4 titles.*3 texts"):
+            E5Retriever.build(
+                self.titles, self.texts[:3], self.index_path, self.encoder
+            )
+
+    def test_when_no_document_is_given_then_error_is_raised(self):
+        with self.assertRaisesRegex(ValueError, "no documents"):
+            E5Retriever.build([], [], self.index_path, self.encoder)
+
+    def test_when_input_is_invalid_then_nothing_is_encoded_or_written(self):
+        with self.assertRaises(ValueError):
+            E5Retriever.build(
+                self.titles, self.texts[:3], self.index_path, self.encoder
+            )
+
+        self.assertEqual(self.encoder.calls, [])
+        self.assertFalse(self.index_path.exists())
