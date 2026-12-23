@@ -1,0 +1,34 @@
+{
+  "name": "bm25_llama_bf16_full_a",
+  "records_path": "llm_bayesian_reasoning/data/records/test_records.jsonl",
+  "output_dir": "results",
+  "cache_dir": "cache",
+  "retriever": {
+    "kind": "bm25",
+    "index_path": "index/bm25"
+  },
+  "top_n": 50,
+  "ks": [
+    1,
+    10
+  ],
+  "model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+  "estimators": [
+    {
+      "name": "channel_bayes_factor",
+      "kind": "channel_bayes_factor"
+    },
+    {
+      "name": "negation_consistent_yes_no",
+      "kind": "negation_consistent_yes_no"
+    },
+    {
+      "name": "true_false",
+      "kind": "true_false"
+    },
+    {
+      "name": "entity_likelihood_pmi",
+      "kind": "entity_likelihood_pmi"
+    }
+  ]
+}
