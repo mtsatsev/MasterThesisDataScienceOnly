@@ -6,6 +6,7 @@ import numpy as np
 from llm_bayesian_reasoning.estimators.atom_estimator import Candidate
 from llm_bayesian_reasoning.retrievers.index_documents import (
     read_index_documents,
+    write_index_documents,
 )
 from llm_bayesian_reasoning.retrievers.top_candidates import (
     check_top_n,
@@ -23,6 +24,36 @@ class QueryEncoder(Protocol):
 
 class E5Retriever:
     """Rank indexed documents by cosine similarity to an encoded query."""
+
+    @staticmethod
+    def build(
+        titles: list[str], texts: list[str], index_path: Path, encoder: QueryEncoder
+    ) -> None:
+        """
+        Encode each text as an E5 passage and save the index with the titles and texts.
+
+        The input is checked before anything is encoded or written. The raw
+        embeddings are saved; loading normalises them.
+
+        Args:
+            titles (list[str]):
+                The entity name of each document; not encoded.
+            texts (list[str]):
+                The text of each document, in the same order.
+            index_path (Path):
+                The folder to save the index to, created if missing.
+            encoder (QueryEncoder):
+                The encoder that embeds the "passage: <text>" strings.
+        """
+        if len(titles) != len(texts):
+            raise ValueError(f"Got {len(titles)} titles but {len(texts)} texts")
+        if not titles:
+            raise ValueError("There are no documents to index")
+
+        embeddings = encoder.encode([f"passage: {text}" for text in texts])
+        index_path.mkdir(parents=True, exist_ok=True)
+        np.save(index_path / "embeddings.npy", embeddings)
+        write_index_documents(index_path, titles, texts)
 
     def __init__(self, index_path: Path, query_encoder: QueryEncoder):
         """

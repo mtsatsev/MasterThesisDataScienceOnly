@@ -51,3 +51,31 @@ def read_index_documents(index_path: Path) -> tuple[list[str], list[str]]:
             f"{TITLES_FILE} has {len(titles)} rows but {TEXTS_FILE} has {len(texts)}"
         )
     return titles, texts
+
+
+def read_corpus(documents_path: Path) -> tuple[list[str], list[str]]:
+    """
+    Return the title and text of every corpus document, in file order.
+
+    Duplicate titles are kept, so row i of an index built from the result is
+    line i of the corpus.
+
+    Args:
+        documents_path (Path):
+            A JSON Lines file with a "title" and a "text" field on every line.
+
+    Returns:
+        tuple[list[str], list[str]]: The titles and the texts.
+    """
+    titles, texts = [], []
+    with documents_path.open(encoding="utf-8") as file:
+        for number, line in enumerate(file, start=1):
+            row = json.loads(line)
+            for field in ("title", "text"):
+                if field not in row:
+                    raise ValueError(
+                        f"{documents_path} line {number} has no {field!r} field"
+                    )
+            titles.append(row["title"])
+            texts.append(row["text"])
+    return titles, texts
